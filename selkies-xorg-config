@@ -28,8 +28,11 @@ DISPLAY_SIZEH="${DISPLAY_SIZEH:-1080}"
 DISPLAY_REFRESH="${DISPLAY_REFRESH:-60}"
 # Selkies' own settings name the mode the session streams, so they win where
 # set: the size a manual resolution locks the stream to, and the frame rate the
-# stream starts at. settings.py resolves them itself, so the server and the
-# stream never read one variable two ways.
+# stream starts at. Selkies resolves them itself, so the server and the stream
+# never read one variable two ways: the Python server's settings.py, or the
+# native one's commands where there is no such module. A native server without
+# one of the commands would start instead, so each gets a few seconds, and only
+# what is a mode is taken from it.
 if selkies_mode="$(python3 2>/dev/null <<'EOF'
 from selkies.settings import settings, SETTING_DEFINITIONS
 rate = next(s for s in SETTING_DEFINITIONS if s["name"] == "framerate")["meta"]["default_value"]
@@ -40,6 +43,17 @@ EOF
   read -r width height rate <<< "${selkies_mode}"
   [ "${width}" = "-" ] || { DISPLAY_SIZEW="${width}"; DISPLAY_SIZEH="${height}"; }
   [ "${rate}" = "-" ] || DISPLAY_REFRESH="${rate}"
+elif ! python3 -c 'import importlib.util as u, sys; sys.exit(not (u.find_spec("selkies") and u.find_spec("selkies.settings")))' 2>/dev/null; then
+  selkies_answer() { timeout -k 1 5 selkies "$1" 2>/dev/null < /dev/null || true; }
+  size="$(selkies_answer manual-size)"
+  rate="$(selkies_answer start-framerate)"
+  if [[ "${size}" =~ ^([1-9][0-9]*)x([1-9][0-9]*)$ ]]; then
+    DISPLAY_SIZEW="${BASH_REMATCH[1]}"
+    DISPLAY_SIZEH="${BASH_REMATCH[2]}"
+  fi
+  if [[ "${rate}" =~ ^[1-9][0-9]*$ ]]; then
+    DISPLAY_REFRESH="${rate}"
+  fi
 fi
 XORG_CONF="/etc/X11/xorg.conf"
 XORG_MODULES="/usr/lib/xorg/modules"
