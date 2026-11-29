@@ -194,18 +194,40 @@ trap discard_installer_tree EXIT
 # The vendor's 32-bit client libraries, which a container runtime brings in
 # only where the host installed them and its own discovery covers them. Without
 # them a 32-bit application renders on llvmpipe while everything 64-bit reaches
-# the GPU. They go where the loader is already told to look.
+# the GPU. They go where the loader is already told to look. A container that
+# keeps its filesystem can outlive the driver they are of, so a list names that
+# driver and each file put there, and another driver's replace them. The
+# directory may hold the host's own driver: what the list does not name is never
+# removed, and libraries without a list are left to whoever put them there.
 stage_nvidia_compat32() {
-  local version target name file
+  local version target list name file
   target="/usr/local/nvidia/lib"
+  list="${target}/.selkies-compat32"
   [ "$(dpkg --print-architecture)" = "amd64" ] || return 0
-  if ls /usr/lib/i386-linux-gnu/libGLX_nvidia.so.* "${target}"/libGLX_nvidia.so.* > /dev/null 2>&1; then
+  if ls /usr/lib/i386-linux-gnu/libGLX_nvidia.so.* > /dev/null 2>&1; then
+    return 0
+  fi
+  if [ ! -f "${list}" ] && ls "${target}"/libGLX_nvidia.so.* > /dev/null 2>&1; then
     return 0
   fi
   version="$(driver_version)" || return 1
+  if [ -f "${list}" ] && [ "$(head -n 1 "${list}")" = "${version}" ]; then
+    return 0
+  fi
   prepare_installer_tree "${version}" || return 1
   log "staging the 32-bit libraries of NVIDIA driver ${version}"
   mkdir -p "${target}"
+  if [ -f "${list}" ]; then
+    while IFS= read -r name; do
+      case "${name}" in
+        ''|*/*) ;;
+        lib*) rm -f "${target}/${name}" ;;
+      esac
+    done < <(tail -n +2 "${list}")
+  fi
+  # Without its driver until all are in place, so that a start cut short stages
+  # them again.
+  echo > "${list}" || return 1
   # The driver's own libraries alone: the installer's libGL, libEGL, libGLX, and
   # libGLdispatch are glvnd's, which the distribution's i386 packages provide,
   # and the compute stack beyond what a game's physics asks for stays behind.
@@ -216,9 +238,13 @@ stage_nvidia_compat32() {
               libvdpau_nvidia libnvidia-ml libcuda libnvidia-ptxjitcompiler; do
     for file in "${INSTALLER_TREE}/32/${name}."*; do
       [ -f "${file}" ] || continue
-      install -m 755 "${file}" "${target}/"
+      # One that is there already is not this script's to replace.
+      [ ! -e "${target}/${file##*/}" ] || continue
+      echo "${file##*/}" >> "${list}"
+      install -m 755 "${file}" "${target}/" || return 1
     done
   done
+  sed -i "1s/.*/${version}/" "${list}" || return 1
   # The links the loader asks for, and the cache the graphics stack is captured
   # through: LD_LIBRARY_PATH alone does not reach Steam's own containers.
   ldconfig 2> /dev/null || ldconfig -n "${target}"
