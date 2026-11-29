@@ -78,7 +78,7 @@ Applies to kwin-x11 6.6.x (verified against 6.6.4).
                  for (auto mode : std::span(resources.modes(), resources->num_modes)) {
                      if (info->mode == mode.id) {
                          if (mode.htotal != 0 && mode.vtotal != 0) { // BUG 313996
-@@ -318,53 +321,57 @@
+@@ -318,53 +321,72 @@
                          break; // found mode
                      }
                  }
@@ -90,7 +90,21 @@ Applies to kwin-x11 6.6.x (verified against 6.6.4).
 -                    if (outputInfo->crtc != crtc || outputInfo->connection != XCB_RANDR_CONNECTION_CONNECTED) {
 -                        continue;
 -                    }
--
++            // What a monitor that drives no CRTC, and so has no mode to take a rate
++            // from, runs at: the lowest rate a CRTC drives, 60 Hz where none does.
++            // Compositing follows the slowest screen, which one of these never is.
++            float undrivenRate = -1.0f;
++            for (auto crtc : crtcs) {
++                Xcb::RandR::CrtcInfo info(crtc, resources->config_timestamp);
++                const float rate = info.isNull() ? -1.0f : refreshRateOf(info);
++                if (rate > 0.0f && (undrivenRate <= 0.0f || rate < undrivenRate)) {
++                    undrivenRate = rate;
++                }
++            }
++            if (undrivenRate <= 0.0f) {
++                undrivenRate = 60.0f;
++            }
+ 
 -                    X11Output *output = findX11Output(outputInfo.name());
 -                    if (output) {
 -                        changed.append(output);
@@ -177,16 +191,14 @@ Applies to kwin-x11 6.6.x (verified against 6.6.4).
                      auto edidProperty = Xcb::RandR::OutputProperty(xcbOutput, atoms->edid, XCB_ATOM_INTEGER, 0, 100, false, false);
                      bool ok;
                      if (auto data = edidProperty.toByteArray(&ok); ok && !data.isEmpty()) {
-@@ -375,17 +382,96 @@
+@@ -375,17 +397,94 @@
                              information.edid = edid;
                          }
                      }
 +                }
  
 -                    auto mode = std::make_shared<OutputMode>(geometry.size(), refreshRate * 1000);
-+                // A monitor that drives no CRTC carries no mode to take a rate
-+                // from, and a screen without one is refused as bogus.
-+                const float rate = refreshRate > 0.0f ? refreshRate : 60.0f;
++                const float rate = refreshRate > 0.0f ? refreshRate : undrivenRate;
 +                auto mode = std::make_shared<OutputMode>(geometry.size(), rate * 1000);
  
 -                    X11Output::State state = output->m_state;
