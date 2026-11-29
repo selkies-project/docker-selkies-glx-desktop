@@ -34,7 +34,7 @@ if selkies_mode="$(python3 2>/dev/null <<'EOF'
 from selkies.settings import settings, SETTING_DEFINITIONS
 rate = next(s for s in SETTING_DEFINITIONS if s["name"] == "framerate")["meta"]["default_value"]
 size = (settings.manual_width, settings.manual_height) if settings.manual_resolution[0] else ("-", "-")
-print(*size, rate if settings.was_provided("framerate") else "-")
+print(*size, rate if settings.was_provided("framerate") and rate else "-")
 EOF
 )"; then
   read -r width height rate <<< "${selkies_mode}"
