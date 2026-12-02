@@ -321,7 +321,10 @@ RUN --mount=type=secret,id=github_token,uid=1000 if [ "$(dpkg --print-architectu
         printf 'Types: deb\nURIs: https://dl.winehq.org/wine-builds/ubuntu\nSuites: %s\nComponents: main\nArchitectures: amd64 i386\nSigned-By: /etc/apt/keyrings/winehq-archive.asc\n' \
             "${codename}" > "/etc/apt/sources.list.d/winehq-${codename}.sources" && \
         apt-get clean && apt-get update && \
-        apt-get install --install-recommends -y winehq-staging && \
+        # ipp-usb, the daemon for printers and scanners on USB that libsane1 recommends,
+        # left out: nothing in the image starts it, and it is a Go program Ubuntu builds
+        # with a toolchain whose standard library has the fixes it lacks
+        apt-get install --install-recommends -y winehq-staging ipp-usb- && \
         fetch-verified file Winetricks/winetricks "${WINETRICKS_REF:-master}" src/winetricks /usr/bin/winetricks \
             src/winetricks.bash-completion /usr/share/bash-completion/completions/winetricks && \
         chmod -f 755 /usr/bin/winetricks; \
