@@ -153,18 +153,24 @@ def packets(data):
 def fingerprints(data):
     """The fingerprints of every primary key in an OpenPGP key file."""
     if b"-----BEGIN PGP" in data:
-        lines = data.decode("ascii", "replace").splitlines()
-        start = next(n for n, line in enumerate(lines) if line.startswith("-----BEGIN PGP"))
-        body, in_headers = [], True
-        for line in lines[start + 1:]:
-            if line.startswith("-----END PGP"):
-                break
-            if in_headers:
+        # Every armored block, as the whole file is what is kept: a key in a
+        # later block is checked as the first one is, and a block with no end
+        # makes the file unreadable.
+        blocks, body, in_block, in_headers = [], [], False, False
+        for line in data.decode("ascii", "replace").splitlines():
+            if not in_block:
+                if line.startswith("-----BEGIN PGP"):
+                    body, in_block, in_headers = [], True, True
+            elif line.startswith("-----END PGP"):
+                blocks.append(base64.b64decode("".join(body)))
+                in_block = False
+            elif in_headers:
                 in_headers = bool(line.strip())
-                continue
-            if not line.startswith("="):
+            elif not line.startswith("="):
                 body.append(line.strip())
-        data = base64.b64decode("".join(body))
+        if in_block:
+            raise ValueError("an armored block with no end")
+        data = b"".join(blocks)
     found = []
     for tag, body in packets(data):
         if tag != 6:
