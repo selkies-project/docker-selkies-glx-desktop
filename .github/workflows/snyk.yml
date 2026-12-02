@@ -1,0 +1,86 @@
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+name: Snyk
+
+# Once a day and on request: Snyk Container's scan of the published image
+# (ghcr.io/selkies-project/selkies-glx-desktop:latest, x86_64), its operating
+# system packages and the applications' dependencies inside it, read against
+# the Dockerfile so a finding the base image brings names it. The findings go
+# to code scanning. The SNYK_TOKEN secret is the organization's, which a fork
+# does not get: the job then says so and skips.
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "41 5 * * *"
+
+permissions:
+  contents: read
+
+jobs:
+  container:
+    name: Snyk Container
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+    env:
+      SNYK_TOKEN: ${{ secrets.SNYK_TOKEN }}
+      IMAGE: ghcr.io/selkies-project/selkies-glx-desktop:latest
+    steps:
+      - name: Check for the token
+        id: token
+        run: |
+          if [ -n "${SNYK_TOKEN}" ]; then
+            echo "present=true" >> "${GITHUB_OUTPUT}"
+          else
+            echo "::notice::No SNYK_TOKEN secret here (a fork of the repository): Snyk Container is skipped"
+          fi
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.token.outputs.present
+        with:
+          persist-credentials: false
+
+      - name: Free disk space
+        if: steps.token.outputs.present
+        # The image and the copy Snyk unpacks of it outgrow the runner's free space
+        uses: endersonmenezes/free-disk-space@8ffcdf1b35c974f0b10496711e9a22bcb0ff3790 # v4
+        with:
+          remove_android: true
+          remove_dotnet: true
+          remove_haskell: true
+          remove_tool_cache: false
+
+      - name: Install the Snyk CLI
+        if: steps.token.outputs.present
+        # The stable release, checked against the SHA-256 Snyk publishes beside it
+        working-directory: ${{ runner.temp }}
+        run: |
+          curl -fsSL --retry 8 --retry-delay 30 -o snyk-linux https://downloads.snyk.io/cli/stable/snyk-linux
+          curl -fsSL --retry 8 --retry-delay 30 -o snyk-linux.sha256 https://downloads.snyk.io/cli/stable/snyk-linux.sha256
+          sha256sum -c snyk-linux.sha256
+          install -m 0755 snyk-linux snyk
+
+      - name: Pull the image
+        if: steps.token.outputs.present
+        run: docker pull --platform linux/amd64 "${IMAGE}"
+
+      - name: Scan
+        if: steps.token.outputs.present
+        # Exit status 1 is findings, which go to code scanning; any other failure
+        # is a scan that did not run
+        run: |
+          status=0
+          "${RUNNER_TEMP}/snyk" container test "${IMAGE}" --file=Dockerfile --platform=linux/amd64 \
+            --org=selkies --sarif-file-output=snyk-container.sarif || status=$?
+          [ "${status}" -le 1 ]
+
+      - name: Upload to code scanning
+        if: steps.token.outputs.present
+        uses: github/codeql-action/upload-sarif@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea # v4.39.4
+        with:
+          sarif_file: snyk-container.sarif
+          category: snyk-container
