@@ -78,6 +78,17 @@ jobs:
             --org=selkies --sarif-file-output=snyk-container.sarif || status=$?
           [ "${status}" -le 1 ]
 
+      - name: Keep the fixes code scanning can read
+        if: steps.token.outputs.present
+        # Snyk writes some suggested fixes with replacement text that is not a string,
+        # which the SARIF schema refuses and code scanning with it; those suggestions
+        # are dropped, every finding and every well-formed fix is kept
+        run: |
+          jq '(.runs[].results[] | select(.fixes)) .fixes |= map(select(
+                all(.artifactChanges[].replacements[]; (.insertedContent.text | type) == "string")))' \
+            snyk-container.sarif > snyk-container.fixed.sarif
+          mv snyk-container.fixed.sarif snyk-container.sarif
+
       - name: Upload to code scanning
         if: steps.token.outputs.present
         uses: github/codeql-action/upload-sarif@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea # v4.39.4
