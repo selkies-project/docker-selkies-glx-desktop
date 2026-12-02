@@ -128,8 +128,11 @@ COPY --from=kwinx11build --chown=1000:1000 /build/debs /tmp/kwin-x11-debs
 # build: a change rebuilds the layer that fetches it where a build cache would
 # hand back the last build's. The distribution archive's state first, then each
 # floating source above its layer; empty values take the newest.
+# The archive's updates are taken over what the base image installed too: a
+# release of the base image is not rebuilt, and its packages would otherwise
+# keep the security fixes Ubuntu published after it.
 ARG DISTRIB_ARCHIVE=""
-RUN apt-get clean && apt-get update && apt-get install --no-install-recommends -y \
+RUN apt-get clean && apt-get update && apt-get dist-upgrade -y && apt-get install --no-install-recommends -y \
         plasma-desktop \
         plasma-workspace \
         plasma-session-x11 \
