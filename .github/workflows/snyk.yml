@@ -85,10 +85,13 @@ jobs:
         # security-severity, which code scanning refuses: those suggestions are dropped
         # and such a rule is ranked by its level alone; every finding is kept
         run: |
+          # What security-severity values the scan wrote, by type, for the log
+          jq -c '[.. | objects | select(has("security-severity")) | .["security-severity"]]
+                 | group_by(type) | map({type: (.[0] | type), count: length, sample: .[0]})' snyk-container.sarif
           jq '((.runs[].results[] | select(.fixes)) .fixes |= map(select(
                 all(.artifactChanges[].replacements[]; (.insertedContent.text | type) == "string"))))
-              | (.runs[].tool.driver.rules[]?.properties | select(. != null and has("security-severity")
-                  and (.["security-severity"] | type) != "string" and (.["security-severity"] | type) != "number"))
+              | (.. | objects | select(has("security-severity")
+                  and ((try (.["security-severity"] | tostring | tonumber) catch null) == null)))
                 |= del(.["security-severity"])' \
             snyk-container.sarif > snyk-container.fixed.sarif
           mv snyk-container.fixed.sarif snyk-container.sarif
