@@ -81,11 +81,15 @@ jobs:
       - name: Keep the fixes code scanning can read
         if: steps.token.outputs.present
         # Snyk writes some suggested fixes with replacement text that is not a string,
-        # which the SARIF schema refuses and code scanning with it; those suggestions
-        # are dropped, every finding and every well-formed fix is kept
+        # which the SARIF schema refuses, and a rule without a CVSS score with a null
+        # security-severity, which code scanning refuses: those suggestions are dropped
+        # and such a rule is ranked by its level alone; every finding is kept
         run: |
-          jq '(.runs[].results[] | select(.fixes)) .fixes |= map(select(
-                all(.artifactChanges[].replacements[]; (.insertedContent.text | type) == "string")))' \
+          jq '((.runs[].results[] | select(.fixes)) .fixes |= map(select(
+                all(.artifactChanges[].replacements[]; (.insertedContent.text | type) == "string"))))
+              | (.runs[].tool.driver.rules[]?.properties | select(. != null and has("security-severity")
+                  and (.["security-severity"] | type) != "string" and (.["security-severity"] | type) != "number"))
+                |= del(.["security-severity"])' \
             snyk-container.sarif > snyk-container.fixed.sarif
           mv snyk-container.fixed.sarif snyk-container.sarif
 
