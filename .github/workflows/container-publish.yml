@@ -9,6 +9,12 @@ name: Publish container
 # QEMU) and pushes by digest, and a merge job assembles the multi-arch manifest
 # under the release tag, a persistent tag carrying the commit time, and
 # `latest`. A pull request builds both architectures and pushes nothing.
+#
+# Every Monday the image is built again from main, so the fixes the archive
+# publishes reach it without waiting for a push: the dist-upgrade layer is
+# cached by the archive's state (DISTRIB_ARCHIVE) and so is built afresh
+# whenever the archive moved. That rebuild moves the release tag and `latest`
+# only; the tag carrying the commit time keeps the image the commit published.
 
 on:
   workflow_dispatch:
@@ -17,6 +23,8 @@ on:
         description: Tag of the Selkies base container to build on
         type: string
         default: latest-ubuntu26.04
+  schedule:
+    - cron: "17 2 * * 1"
   push:
     branches: [ main ]
     paths-ignore:
@@ -280,12 +288,13 @@ jobs:
           # One empty file per pushed digest, named after it
           SOURCES=()
           for digest in *; do SOURCES+=("${IMAGE}@sha256:${digest}"); done
+          TAGS=(-t "${IMAGE}:${DISTRIB_RELEASE}" -t "${IMAGE}:latest")
+          # The weekly rebuild of the same commit leaves that commit's own tag as it published it
+          if [ "${GITHUB_EVENT_NAME}" != schedule ]; then
+            TAGS+=(-t "${IMAGE}:${DISTRIB_RELEASE}-${COMMIT_TIME_GIT}")
+          fi
           for attempt in 1 2 3; do
-            if docker buildx imagetools create \
-                 -t "${IMAGE}:${DISTRIB_RELEASE}" \
-                 -t "${IMAGE}:${DISTRIB_RELEASE}-${COMMIT_TIME_GIT}" \
-                 -t "${IMAGE}:latest" \
-                 "${SOURCES[@]}"; then
+            if docker buildx imagetools create "${TAGS[@]}" "${SOURCES[@]}"; then
               exit 0
             fi
             echo "manifest push failed (attempt ${attempt}); waiting for the registry"
