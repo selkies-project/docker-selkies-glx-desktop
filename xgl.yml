@@ -16,6 +16,8 @@ spec:
       labels:
         app: xgl
     spec:
+      # The desktop never calls the Kubernetes API
+      automountServiceAccountToken: false
       hostname: xgl
       # Uncomment to disable network isolation, which the WebRTC transport needs
       # without a TURN server; display `:20` must then be free on the node, and
@@ -153,6 +155,9 @@ spec:
         resources:
           limits:
             memory: 64Gi
+            # The container's own writes and the emptyDir volumes below; past it the pod is
+            # evicted, so a larger home goes on a persistentVolumeClaim
+            ephemeral-storage: 64Gi
             cpu: "16"
             # NVIDIA GPUs through the NVIDIA device plugin, over the NVIDIA Container
             # Toolkit v1.20.1 or higher on the node; AMD and Intel GPUs through their

@@ -44,7 +44,6 @@ on:
 
 permissions:
   contents: read
-  packages: write
 
 # A push supersedes the build of the one before it on the same branch, which
 # would publish an image the newer one replaces anyway
@@ -82,9 +81,9 @@ jobs:
           SHELLCHECK_VERSION: "0.11.0"
           SHELLCHECK_SHA256: "8c3be12b05d5c177a04c29e3c78ce89ac86f1595681cab149b65b97c4e227198"
         run: |
-          curl -fsSL --retry 5 -o actionlint.tar.gz \
+          curl --proto '=https' -fsSL --retry 5 -o actionlint.tar.gz \
             "https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VERSION}/actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz"
-          curl -fsSL --retry 5 -o shellcheck.tar.xz \
+          curl --proto '=https' -fsSL --retry 5 -o shellcheck.tar.xz \
             "https://github.com/koalaman/shellcheck/releases/download/v${SHELLCHECK_VERSION}/shellcheck-v${SHELLCHECK_VERSION}.linux.x86_64.tar.xz"
           printf '%s  %s\n' "${ACTIONLINT_SHA256}" actionlint.tar.gz "${SHELLCHECK_SHA256}" shellcheck.tar.xz | sha256sum -c -
           tar -xzf actionlint.tar.gz actionlint
@@ -93,6 +92,9 @@ jobs:
 
   build:
     name: Build ${{ matrix.arch.name }}
+    permissions:
+      contents: read
+      packages: write
     runs-on: ${{ matrix.arch.runner }}
     strategy:
       fail-fast: false
@@ -168,7 +170,7 @@ jobs:
         # otherwise), which the helper scripts are taken from
         run: |
           set -euo pipefail
-          archive_date() { curl -fsSL --retry 5 "$1" | sed -n 's/^Date: //p' | head -n 1; }
+          archive_date() { curl --proto '=https' -fsSL --retry 5 "$1" | sed -n 's/^Date: //p' | head -n 1; }
           distrib="$(docker run --rm "ubuntu:${DISTRIB_RELEASE}" sh -c '
             apt-get update -qq > /dev/null
             . /etc/os-release
@@ -263,6 +265,9 @@ jobs:
     name: Merge the multi-arch manifest
     needs: build
     if: ${{ github.ref == 'refs/heads/main' }}
+    permissions:
+      contents: read
+      packages: write
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -308,6 +313,9 @@ jobs:
     # Each push moves the tags onto new manifests, and the platform images and
     # attestations they pointed at before stay in the registry untagged
     if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
+    permissions:
+      contents: read
+      packages: write
     runs-on: ubuntu-latest
     concurrency:
       group: cleanup-images
