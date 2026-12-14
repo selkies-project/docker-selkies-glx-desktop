@@ -166,6 +166,7 @@ spec:
           requests:
             memory: 100Mi
             cpu: 100m
+            ephemeral-storage: 1Gi
         volumeMounts:
         # The browsers inside the desktop crash on the default shared memory
         - mountPath: /dev/shm
