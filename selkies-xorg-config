@@ -355,6 +355,27 @@ modeline="$(cvt -r "${DISPLAY_SIZEW}" "${DISPLAY_SIZEH}" "${DISPLAY_REFRESH}" 2>
 [ -n "${modeline}" ] || modeline="$(cvt "${DISPLAY_SIZEW}" "${DISPLAY_SIZEH}" "${DISPLAY_REFRESH}" | sed -n '2p')"
 mode="$(printf '%s' "${modeline}" | awk '{print $2}' | tr -d '"')"
 
+# Input comes from Selkies through XTEST, so the server takes no input device,
+# the host's among them, which a privileged container or one given /dev/input
+# could open. The one exception is the tablet Selkies serves a browser's pen
+# through the Input Interposer this server preloads. Its nodes are numbered
+# past any the kernel can give a device (event1023 is its last), so no device
+# of the host's has such a path, whatever its name. These come after every
+# InputClass of the system's configuration directories, and the last one wins.
+INPUT_SECTIONS='Section "InputClass"
+    Identifier     "Every input device"
+    Option         "Ignore" "True"
+EndSection
+
+Section "InputClass"
+    Identifier     "Selkies pen"
+    MatchProduct   "Selkies Virtual Pen"
+    MatchDevicePath "/dev/input/event30[01][0-9]"
+    MatchIsTablet  "True"
+    Driver         "libinput"
+    Option         "Ignore" "False"
+EndSection'
+
 # The screen is 24 bits deep on either driver: Selkies captures and encodes
 # 8-bit BGRX, and a depth-30 server packs 10-bit channels into the same 32-bit
 # pixels, which the capture would read as garbage colors.
@@ -393,13 +414,15 @@ Section "ServerFlags"
     Option         "DontVTSwitch" "True"
     Option         "DontZap" "True"
     Option         "AllowMouseOpenFail" "True"
-    Option         "AutoAddDevices" "False"
+    Option         "AutoAddDevices" "True"
     Option         "AutoAddGPU" "False"
     Option         "BlankTime" "0"
     Option         "StandbyTime" "0"
     Option         "SuspendTime" "0"
     Option         "OffTime" "0"
 EndSection
+
+${INPUT_SECTIONS}
 
 Section "Monitor"
     Identifier     "Monitor0"
@@ -452,13 +475,15 @@ Section "ServerFlags"
     Option         "DontVTSwitch" "True"
     Option         "DontZap" "True"
     Option         "AllowMouseOpenFail" "True"
-    Option         "AutoAddDevices" "False"
+    Option         "AutoAddDevices" "True"
     Option         "AutoAddGPU" "False"
     Option         "BlankTime" "0"
     Option         "StandbyTime" "0"
     Option         "SuspendTime" "0"
     Option         "OffTime" "0"
 EndSection
+
+${INPUT_SECTIONS}
 
 Section "Monitor"
     Identifier     "Monitor0"
